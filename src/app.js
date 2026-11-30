@@ -1,4 +1,4 @@
-import { autoMode, sellWindow, shopAssets, allPackages, sellVariations, tradeImpact, YOUNG, fmtK, clamp } from "./engine.js";
+import { autoMode, sellWindow, shopAssets, allPackages, sellVariations, tradeImpact, tradeablePool, partnerFit, partnerPackages, YOUNG, fmtK, clamp } from "./engine.js";
 import { loadAll, historyFor, store } from "./data.js";
 
 {
@@ -354,6 +354,7 @@ function renderTeam(lid) {
     </div>`;
   };
   view.innerHTML = `<a href="#leagues" class="muted small" style="text-decoration:none">← All teams</a>
+  ${teamTabs(lid, "roster")}
   <div class="card" style="margin:10px 0 20px;display:flex;align-items:center;gap:18px;flex-wrap:wrap">
     <div><h2>${esc(m.league.name)}</h2><div class="muted">${esc(fmtLeague(m.settings))} · ${me.wins}-${me.losses} · ${ordinal(me.rank)} of ${m.teams.length} on lineup and record</div></div>
     <span class="sp"></span>
@@ -395,14 +396,90 @@ function renderTeam(lid) {
   setTimeout(step, 30);
 }
 
+
+// ---------- PARTNERS (partner-first) ----------
+function teamTabs(lid, active) {
+  return `<div class="chips" style="margin:10px 0 0">${[["roster", "Roster", `#team-${lid}`], ["partners", "Trade partners", `#partners-${lid}`]].map(([k, l, h]) => `<a class="chip" href="${esc(h)}" aria-pressed="${k === active}" style="text-decoration:none;color:${k === active ? "#fff" : "inherit"};font-size:14px;padding:8px 16px">${l}</a>`).join("")}</div>`;
+}
+function poolFor(m) {
+  const key = `pool|${m.league.league_id}|${modeOf(m)}|${Object.keys(store.sell[m.league.league_id] ?? {}).join(",")}`;
+  if (!memo.has(key)) memo.set(key, tradeablePool(m, m.me, modeOf(m), Object.keys(store.sell[m.league.league_id] ?? {}).filter((id) => m.me.playerIds.includes(id))));
+  return memo.get(key);
+}
+function fitsFor(m) {
+  const key = `fits|${m.league.league_id}|${modeOf(m)}|${poolFor(m).map((a) => a.key)}`;
+  if (!memo.has(key)) memo.set(key, partnerFit(m, m.me, poolFor(m), modeOf(m)));
+  return memo.get(key);
+}
+const TIER = { contend: "Contending", rebuild: "Rebuilding", neutral: "Middle" };
+function renderPartners(lid) {
+  subbar.innerHTML = "";
+  if (!data) return (view.innerHTML = needData());
+  const m = modelById(lid);
+  if (!m) return (view.innerHTML = `<div class="empty"><h3>League not found</h3></div>`);
+  const pool = poolFor(m), fits = fitsFor(m), mode = modeOf(m);
+  const want = mode === "rebuild" ? "picks and young players" : mode === "contend" ? "healthy starters" : "value";
+  view.innerHTML = `<a href="#leagues" class="muted small" style="text-decoration:none">← All teams</a>
+  ${teamTabs(lid, "partners")}
+  <div class="card" style="margin:10px 0 20px">
+    <div class="flex" style="flex-wrap:wrap"><div><h2>Who to talk to in ${esc(m.league.name)}</h2><div class="muted">Ranked by how much they need your players, whether they hold ${want}, and whether their plan suits yours (you: ${esc(MODE[mode])}).</div></div></div>
+    <div class="flex" style="margin-top:14px;flex-wrap:wrap;gap:8px"><span class="muted small">Your tradeable players:</span>${pool.map((a) => `<span class="get">${hs(a.id, a.pos, 26, a.label)}${esc(shortName(a.label))}</span>`).join("") || `<span class="muted small">none: star players on your roster to add them</span>`}</div>
+  </div>
+  <div class="card" style="padding:6px 10px">${fits.map((f, i) => `<a class="prow partner" href="#partner-${esc(lid)}-${f.team.rosterId}" style="text-decoration:none;color:inherit">
+    <span class="rank cond">${i + 1}</span>
+    <div class="who2"><b style="font-size:16px">${esc(f.team.name)}</b><span class="muted small">${esc(TIER[f.theirMode])} · ${f.team.wins}-${f.team.losses} · ${ordinal(f.team.rank)}</span></div>
+    <div class="who2"><span class="muted small">Needs</span><span class="flex" style="gap:4px">${f.wants.slice(0, 3).map((p) => `<span class="pos-chip" style="background:var(--${p})">${p}</span>`).join("") || `<span class="muted small">nothing you have</span>`}</span></div>
+    <div class="who2"><span class="muted small">Has for you</span><b class="small">${f.firsts} first${f.firsts === 1 ? "" : "s"} · ${f.young} player${f.young === 1 ? "" : "s"}</b></div>
+    <div class="fit"><div class="fitbar"><i style="width:${f.score}%"></i></div><b class="cond">${f.score}</b></div>
+    <b class="go" style="color:var(--hammer);font-size:18px">→</b>
+  </a>`).join("")}</div>`;
+}
+function renderPartner(lid, rid) {
+  if (!data) { subbar.innerHTML = ""; return (view.innerHTML = needData()); }
+  const m = modelById(lid), f = m && fitsFor(m).find((x) => String(x.team.rosterId) === String(rid));
+  if (!f) { subbar.innerHTML = ""; return (view.innerHTML = `<div class="empty"><h3>Manager not found</h3></div>`); }
+  const key = `pp|${lid}|${rid}|${modeOf(m)}|${store.settings.band}|${poolFor(m).map((a) => a.key)}`;
+  const t = f.team;
+  subbar.innerHTML = `<div class="sellbar"><div class="in" style="padding-bottom:16px;align-items:center">
+    <a href="#partners-${esc(lid)}" style="color:#fff;font-weight:600;text-decoration:none">← Trade partners</a>
+    <span class="sp"></span>
+    <div style="text-align:right"><div class="cond" style="font-weight:800;font-size:28px;line-height:1">${esc(t.name)}</div><div style="color:var(--mint)">${esc(TIER[f.theirMode])} · ${t.wins}-${t.losses} · ${ordinal(t.rank)} in ${esc(m.league.name)}</div></div>
+    <div class="flex" style="gap:6px;margin-left:16px"><span style="color:var(--mint)" class="small">Needs</span>${f.wants.slice(0, 3).map((p) => `<span class="pos-chip" style="background:var(--${p})">${p}</span>`).join("") || `<span class="small" style="color:var(--mint)">—</span>`}</div>
+  </div></div>`;
+  view.innerHTML = `<div class="empty">Building packages with ${esc(t.name)}…</div>`;
+  setTimeout(() => {
+    if (!memo.has(key)) memo.set(key, partnerPackages(m, m.me, t, poolFor(m), { myMode: modeOf(m), band: store.settings.band, count: 6 }));
+    const list = memo.get(key);
+    let sel = 0;
+    const draw = () => {
+      view.innerHTML = `<div class="shop"><aside class="list">
+        <div class="flex"><h2 style="font-size:26px">${list.length} package${list.length === 1 ? "" : "s"} with ${esc(t.name)}</h2></div>
+        <div class="muted small" style="margin-top:4px">Built from your tradeable players · best first</div>
+        ${list.map((p, i) => `<button class="row-btn" aria-pressed="${i === sel}" data-i="${i}" style="grid-template-columns:minmax(0,1fr) 56px">
+          <span>
+            <span class="flex small" style="gap:6px"><b style="color:var(--bad)">You give</b>${p.give.map((a) => `<span class="get">${icon(a, 26)}${esc(a.kind === "pick" ? a.label : shortName(a.label))}</span>`).join("")}</span>
+            <span class="flex small" style="gap:6px;margin-top:6px"><b style="color:var(--good)">You get</b>${p.get.map((a) => `<span class="get">${icon(a, 26)}${esc(a.kind === "pick" ? a.label : shortName(a.label))}${a.injury ? ` <b style="color:var(--bad)">${esc(a.injury.split(" ")[0])}</b>` : ""}</span>`).join("")}</span>
+          </span>
+          <span><span class="score" style="display:block;color:${i === sel ? "var(--hammer)" : "inherit"}">${p.score}</span><span class="small" style="display:block;text-align:right;font-weight:700;color:${p.odds === "Likely" ? "var(--good)" : p.odds === "Fair shot" ? "var(--warn)" : "var(--muted)"}">${esc(p.odds)}</span></span>
+        </button>`).join("") || `<div class="card empty" style="margin-top:10px"><h3>No packages fit</h3>Nothing they have suits your plan inside your value band. Try widening the band on the Sell list tab, or star more players as tradeable.</div>`}
+      </aside><section id="detail">${list[sel] ? detail(m, list[sel]) : ""}</section></div>`;
+      view.querySelectorAll("[data-i]").forEach((b) => b.addEventListener("click", () => { sel = +b.dataset.i; draw(); }));
+      if (list[sel]) bindDetail(m, list[sel]);
+    };
+    draw();
+  }, 20);
+}
+
 // ---------- router + load ----------
 const routes = { board: renderBoard, shop: renderShop, list: renderList, leagues: renderLeagues };
 function route() {
   const h = location.hash.slice(1);
-  if (h.startsWith("team-")) {
-    document.querySelectorAll("#tabs a").forEach((a) => a.setAttribute("aria-current", a.getAttribute("href") === "#leagues" ? "page" : "false"));
-    renderTeam(h.slice(5));
-  } else {
+  const teamish = /^(team|partners|partner)-/.test(h);
+  if (teamish) document.querySelectorAll("#tabs a").forEach((a) => a.setAttribute("aria-current", a.getAttribute("href") === "#leagues" ? "page" : "false"));
+  if (h.startsWith("team-")) renderTeam(h.slice(5));
+  else if (h.startsWith("partners-")) renderPartners(h.slice(9));
+  else if (h.startsWith("partner-")) { const rest = h.slice(8), i = rest.lastIndexOf("-"); renderPartner(rest.slice(0, i), rest.slice(i + 1)); }
+  else {
     const r = routes[h] ? h : "leagues";
     document.querySelectorAll("#tabs a").forEach((a) => a.setAttribute("aria-current", a.getAttribute("href") === `#${r}` ? "page" : "false"));
     routes[r]();

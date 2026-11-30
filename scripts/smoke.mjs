@@ -1,7 +1,7 @@
 // Smoke test against a real Sleeper account using the published data files.
 // Usage: node scripts/smoke.mjs <sleeper username>
 import { readFile } from "node:fs/promises";
-import { buildLeague, buildValueIndex, settingsFromLeague, variantKey, autoMode, sellVariations, shopAssets, allPackages, tradeImpact } from "../src/engine.js";
+import { buildLeague, buildValueIndex, settingsFromLeague, variantKey, autoMode, sellVariations, shopAssets, allPackages, tradeImpact, tradeablePool, partnerFit, partnerPackages } from "../src/engine.js";
 
 const username = process.argv[2] ?? "Smartinny";
 const prefer = (process.argv[3] ?? "").toLowerCase();
@@ -46,4 +46,11 @@ for (const league of leagues) {
     const imp = tradeImpact(m, me, p.buyer, p.give, p.get);
     console.log(`   ${p.score} ${p.odds.padEnd(9)} ${p.buyer.name}: get ${p.get.map((a) => `${a.label} (${a.value}${a.kind === "player" ? `, ${a.ppg}ppg${a.injury ? ", " + a.injury : ""}` : ""})`).join(" + ")}${p.give.length > 1 ? ` · you add ${p.give.slice(1).map((a) => a.label).join(", ")}` : ""} · your win now ${pct(imp.winNow)} future ${pct(imp.future)} · their rank ${imp.theirRankBefore}→${imp.theirRankAfter}`);
   }
+  const pool = tradeablePool(m, me, mode);
+  const t1 = Date.now();
+  const fits = partnerFit(m, me, pool, mode);
+  const top = fits[0];
+  const pp = partnerPackages(m, me, top.team, pool, { myMode: mode, band: 0.1, count: 6 });
+  console.log(`  partners (pool ${pool.map((a) => a.label).join(", ")}): ${fits.slice(0, 3).map((f) => `${f.team.name} ${f.score} needs ${f.wants.join("/")}`).join(" · ")} · ${pp.length} packages with ${top.team.name} in ${Date.now() - t1}ms`);
+  for (const p of pp) console.log(`    ${p.score} give ${p.give.map((a) => a.label).join(" + ")} → get ${p.get.map((a) => a.label).join(" + ")}`);
 }

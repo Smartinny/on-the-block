@@ -159,3 +159,23 @@ test("injuries cut win-now value and contender appetite", () => {
   const p = vi.players.get("9");
   assert.ok(Math.abs(p.ppg - 23.2) < 0.01 && p.redraft < 3 && p.injury.startsWith("IR"));
 });
+
+import { tradeablePool, partnerFit, partnerPackages } from "../src/engine.js";
+
+test("partner-first: rank partners, then six packages with one of them", () => {
+  const values = buildValueIndex(fc, dp, settingsFromLeague(league));
+  const m = buildLeague({ league, rosters, users, tradedPicks, values });
+  const me = m.teams.find((t) => t.tier === "rebuilder");
+  const pool = tradeablePool(m, me, "rebuild");
+  assert.ok(pool.length > 0 && pool.length <= 8);
+  const fits = partnerFit(m, me, pool, "rebuild");
+  assert.equal(fits.length, 11);
+  assert.ok(fits[0].score >= fits[fits.length - 1].score);
+  const t0 = performance.now();
+  const pk = partnerPackages(m, me, fits[0].team, pool, { myMode: "rebuild" });
+  const ms = performance.now() - t0;
+  console.log(`partner ${fits[0].team.name} (fit ${fits[0].score}, wants ${fits[0].wants}) → ${pk.length} packages in ${ms.toFixed(0)}ms; gives: ${pk.map((p) => p.give.map((a) => a.label).join("+")).join(" | ")}`);
+  assert.ok(pk.length <= 6);
+  assert.ok(pk.every((p) => p.buyer === fits[0].team));
+  assert.ok(ms < 3000);
+});

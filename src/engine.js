@@ -439,3 +439,74 @@ export function sellWindow(entry, cur, hist, usage, threshold = 0.08) {
     urgency: !open ? null : u.tag === "luck" ? "Act this week" : u.tag === "more work" ? "Can wait" : "This fortnight",
   };
 }
+
+// ---------- partner-first ----------
+/** Players you'd realistically move: your sell list first, then players that don't fit your plan. */
+export function tradeablePool(model, me, myMode, sellIds = [], max = 8) {
+  const { values } = model;
+  const mine = me.playerIds.map((id) => values.players.get(id)).filter((p) => p && p.value > 300);
+  const top3 = new Set([...mine].sort((a, b) => b.value - a.value).slice(0, 3).map((p) => p.id));
+  const movable = mine.filter((p) => {
+    if (sellIds.includes(p.id)) return false;
+    if (myMode === "rebuild") return p.age != null && p.age > (YOUNG[p.pos] ?? 25);
+    if (myMode === "contend") return !me.starters.has(p.id) && !top3.has(p.id);
+    return !top3.has(p.id);
+  }).sort((a, b) => b.value - a.value);
+  const listed = sellIds.map((id) => values.players.get(id)).filter(Boolean);
+  return [...listed, ...movable].slice(0, max).map((p) => playerAsset(p.id, values));
+}
+
+/** How good a trading partner each team is for you, cheaply, before any packages are built. */
+export function partnerFit(model, me, pool, myMode) {
+  const { values, settings } = model;
+  const out = [];
+  for (const t of model.teams) {
+    if (t.rosterId === me.rosterId) continue;
+    // Need: the most your best-fitting player would lift their lineup.
+    let bestGain = 0, wants = new Map();
+    for (const a of pool) {
+      const after = bestLineup([...t.playerIds, a.id], settings.slots, values.players).total;
+      const g = t.lineup > 0 ? after / t.lineup - 1 : 0;
+      if (g > bestGain) bestGain = g;
+      if (g > 0.01) wants.set(a.pos, Math.max(wants.get(a.pos) ?? 0, g));
+    }
+    // Currency: what they hold that suits your plan.
+    const assets = teamAssets(t, values);
+    const useful = assets.filter((a) => myMode === "rebuild" ? a.kind === "pick" || (a.age != null && a.age <= (YOUNG[a.pos] ?? 25)) : myMode === "contend" ? a.kind === "player" && a.ppg >= 10 && a.avail >= 0.9 : true);
+    const currency = useful.reduce((x, a) => x + a.value, 0);
+    const theirMode = t.tier === "contender" ? "contend" : t.tier === "rebuilder" ? "rebuild" : "neutral";
+    const complement = myMode === "rebuild" ? (theirMode === "contend" ? 1 : theirMode === "neutral" ? 0.5 : 0.1) : myMode === "contend" ? (theirMode === "rebuild" ? 1 : 0.5) : 0.6;
+    out.push({ team: t, theirMode, bestGain, wants: [...wants.entries()].sort((a, b) => b[1] - a[1]).map(([p]) => p), currency, useful, complement });
+  }
+  const maxCur = Math.max(1, ...out.map((o) => o.currency));
+  for (const o of out) {
+    // No need for anything you have = no deal, however rich they are.
+    const needed = o.bestGain > 0.005 ? 1 : 0.35;
+    o.score = Math.round((45 * clamp(o.bestGain * 10, 0, 1) + 35 * (o.currency / maxCur) + 20 * o.complement) * needed);
+    o.firsts = o.useful.filter((a) => a.kind === "pick" && a.round === 1).length;
+    o.young = o.useful.filter((a) => a.kind === "player").length;
+  }
+  return out.sort((a, b) => b.score - a.score);
+}
+
+/** The best packages with one partner, varying what you give as well as what you get. */
+export function partnerPackages(model, me, buyer, pool, opts = {}) {
+  const gives = [...pool.map((a) => [a])];
+  for (let i = 0; i < pool.length; i++) for (let j = i + 1; j < pool.length; j++) gives.push([pool[i], pool[j]]);
+  const all = [];
+  for (const give of gives) for (const p of packagesForBuyer(model, me, buyer, give, { ...opts, max: 4 })) { p.buyer = buyer; all.push(p); }
+  const ranked = allPackages([{ packages: all }]);
+  // Variety: no exact give twice more than twice, and no single player of yours in more than half.
+  const perGive = new Map(), perPlayer = new Map(), out = [], n = opts.count ?? 6;
+  for (const p of ranked) {
+    const keys = p.give.map((a) => a.key);
+    const k = [...keys].sort().join("|");
+    if ((perGive.get(k) ?? 0) >= 2 || keys.some((x) => (perPlayer.get(x) ?? 0) >= Math.ceil(n / 2))) continue;
+    perGive.set(k, (perGive.get(k) ?? 0) + 1);
+    for (const x of keys) perPlayer.set(x, (perPlayer.get(x) ?? 0) + 1);
+    out.push(p);
+    if (out.length >= n) break;
+  }
+  return out;
+}
+const give0 = (p) => p.give.filter((a) => a.kind === "player").length || p.give.length;
