@@ -85,6 +85,14 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px 8px
 .opts button{display:flex;width:100%;gap:10px;align-items:center;padding:8px 12px;border:0;background:none;text-align:left;cursor:pointer;min-height:48px}
 .opts button:hover,.opts button:focus{background:var(--soft)}
 .up{color:var(--good)}.down{color:var(--bad)}
+.teamcard{display:block;color:inherit;text-decoration:none;transition:transform .15s}.teamcard:hover{transform:translateY(-2px);border-color:var(--hammer)}
+.prow{display:grid;grid-template-columns:48px minmax(140px,1.4fr) 90px 70px minmax(200px,2fr) 44px;gap:14px;align-items:center;padding:10px 6px;border-bottom:1px solid #efeee6;cursor:pointer;border-radius:12px}
+.prow:last-child{border-bottom:0}.prow:hover,.prow:focus-visible{background:var(--soft);outline:none}
+.who2,.num{display:flex;flex-direction:column;line-height:1.25}.num b{font:800 20px/1.1 "Barlow Condensed",sans-serif}
+.deals{display:flex;align-items:center;gap:10px}.deals .gets{flex-wrap:nowrap;flex:none}.deals .go{margin-left:auto;color:var(--hammer);font-size:18px}
+.star{width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:#fff;font-size:20px;cursor:pointer;color:var(--hammer)}
+.star[aria-pressed=true]{background:#fff3ec;border-color:var(--hammer)}
+@media(max-width:760px){.prow{grid-template-columns:44px minmax(0,1fr) 60px 44px;gap:10px}.prow .num:nth-of-type(3){display:none}.prow .deals{grid-column:2/4}.prow .star{grid-row:1;grid-column:4}.bar{gap:12px}.who{margin-left:0;width:100%}.who input{flex:1}.status{display:none}h2{font-size:24px}}
 .toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:12px;font-weight:600;z-index:20}
 @media(max-width:1100px){.listwrap{grid-template-columns:1fr!important}.shop{grid-template-columns:1fr}.list{position:static;max-height:none}.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.deal{grid-template-columns:1fr}.bar,main,.sellbar .in{padding-left:18px;padding-right:18px}}
 </style>
@@ -93,7 +101,7 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px 8px
 <header class="top">
   <div class="bar">
     <h1 class="brand">ON THE <b>BLOCK</b></h1>
-    <nav id="tabs"><a href="#board">Board</a><a href="#shop">Shop</a><a href="#list">Sell list</a><a href="#leagues">Leagues</a></nav>
+    <nav id="tabs"><a href="#leagues">My teams</a><a href="#board">Sell windows</a><a href="#shop">Shop</a><a href="#list">Sell list</a></nav>
     <form class="who" id="who">
       <span class="status" id="status">Enter your Sleeper username to load your dynasty leagues.</span>
       <input id="username" placeholder="Sleeper username" autocomplete="username" aria-label="Sleeper username">

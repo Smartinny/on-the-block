@@ -82,8 +82,8 @@ function picker(id, placeholder, onPick, exclude = []) {
 const needData = () => `<div class="empty"><h3>Load your leagues</h3>Type your Sleeper username at the top right and press Load.</div>`;
 
 // ---------- SHOP (design F) ----------
-function openShop(pid, leagueId) {
-  S.pid = pid; S.leagueId = leagueId ?? null; S.varKey = "solo"; S.filter = "all"; S.sel = 0;
+function openShop(pid, leagueId, fromTeam = false) {
+  S.pid = pid; S.leagueId = leagueId ?? null; S.varKey = "solo"; S.filter = "all"; S.sel = 0; S.fromTeam = fromTeam ? leagueId : null;
   if (location.hash === "#shop") route(); else location.hash = "shop";
 }
 function renderShop() {
@@ -113,7 +113,7 @@ function renderShop() {
   const buyers = new Set(all.map((p) => p.buyer.rosterId)).size;
 
   subbar.innerHTML = `<div class="sellbar"><div class="in">
-    <div class="tools">${pk.html}
+    <div class="tools">${S.fromTeam ? `<a href="#team-${esc(S.fromTeam)}" style="color:#fff;font-weight:600;text-decoration:none;margin-right:6px">← ${esc(modelById(S.fromTeam)?.league.name ?? "Team")}</a>` : ""}${pk.html}
       ${player.models.length > 1 ? `<select id="lg" aria-label="League">${player.models.map((x) => `<option value="${esc(x.league.league_id)}" ${x === m ? "selected" : ""}>${esc(x.league.name)}</option>`).join("")}</select>` : `<span class="pill" style="background:#ffffff1a;color:#fff">${esc(m.league.name)}</span>`}
       <span class="sp"></span><span style="color:var(--mint)">${esc(MODE[modeOf(m)])} · band ±${Math.round(store.settings.band * 100)}%</span>
     </div>
@@ -310,27 +310,104 @@ function renderList() {
 }
 
 // ---------- LEAGUES ----------
+const fmtLeague = (st) => `${st.numTeams}-team · ${st.numQbs === 2 ? "Superflex" : "1QB"}${st.tep ? " · TEP" : ""}`;
 function renderLeagues() {
   subbar.innerHTML = "";
   if (!data) return (view.innerHTML = needData());
-  const fmt = (st) => `${st.numTeams}-team · ${st.numQbs === 2 ? "Superflex" : "1QB"}${st.tep ? " · TE premium" : ""}`;
-  view.innerHTML = `<h2>${data.models.length} dynasty leagues</h2><p class="lead">Your mode decides what counts as a good return. Auto reads your record and roster.</p>
+  view.innerHTML = `<h2>Your ${data.models.length} dynasty teams</h2><p class="lead">Open a team to see every player and the deals out there for him.</p>
   <div class="grid3">${data.models.map((m) => {
-    const o = store.modes[m.league.league_id] || "", auto = autoMode(m.me, m.values);
-    const top = m.me.playerIds.map((id) => m.values.players.get(id)).filter(Boolean).sort((a, b) => b.value - a.value).slice(0, 5);
-    return `<div class="card"><div class="flex"><b style="font-size:17px">${esc(m.league.name)}</b><span class="sp"></span><span class="pill">${esc(fmt(m.settings))}</span></div>
-      <div class="flex" style="margin:12px 0"><div class="stack">${top.map((p) => hs(p.id, p.pos, 40, p.name)).join("")}</div><span class="sp"></span><div style="text-align:right"><div class="cond" style="font-weight:800;font-size:26px;line-height:1">${m.me.wins}-${m.me.losses}</div><div class="muted small">ranked ${m.me.rank} of ${m.teams.length}</div></div></div>
-      <select data-mode="${esc(m.league.league_id)}" aria-label="Mode for ${esc(m.league.name)}" style="width:100%;padding:8px;border-radius:10px;border:1px solid var(--line)"><option value="" ${!o ? "selected" : ""}>Auto (${esc(MODE[auto])})</option>${["rebuild", "contend", "neutral"].map((x) => `<option value="${x}" ${o === x ? "selected" : ""}>${MODE[x]}</option>`).join("")}</select></div>`;
+    const top = m.me.playerIds.map((id) => m.values.players.get(id)).filter(Boolean).sort((a, b) => b.value - a.value).slice(0, 6);
+    const hurt = m.me.playerIds.map((id) => m.values.players.get(id)).filter((p) => p?.injury && p.avail < 0.6).length;
+    const listed = Object.keys(store.sell[m.league.league_id] ?? {}).length;
+    return `<a class="card teamcard" href="#team-${esc(m.league.league_id)}">
+      <div class="flex"><b style="font-size:17px">${esc(m.league.name)}</b><span class="sp"></span><span class="pill">${esc(fmtLeague(m.settings))}</span></div>
+      <div class="flex" style="margin:14px 0 10px"><div class="stack">${top.map((p) => hs(p.id, p.pos, 44, p.name)).join("")}</div><span class="sp"></span>
+        <div style="text-align:right"><div class="cond" style="font-weight:800;font-size:28px;line-height:1">${m.me.wins}-${m.me.losses}</div><div class="muted small">${ordinal(m.me.rank)} of ${m.teams.length}</div></div></div>
+      <div class="flex" style="flex-wrap:wrap;gap:6px"><span class="pill ${modeOf(m) === "contend" ? "good" : modeOf(m) === "rebuild" ? "warn" : ""}">${esc(MODE[modeOf(m)])}</span>${listed ? `<span class="pill">${listed} on sell list</span>` : ""}${hurt ? `<span class="pill bad" style="margin:0">${hurt} injured</span>` : ""}<span class="sp"></span><b style="color:var(--hammer)">Open team →</b></div>
+    </a>`;
   }).join("")}</div>`;
-  view.querySelectorAll("[data-mode]").forEach((s) => s.addEventListener("change", () => { const cur = store.modes; if (s.value) cur[s.dataset.mode] = s.value; else delete cur[s.dataset.mode]; store.modes = cur; memo.clear(); }));
+}
+const ordinal = (n) => n + (["th", "st", "nd", "rd"][(n % 100 - 20) % 10] || ["th", "st", "nd", "rd"][n % 100] || "th");
+
+// ---------- TEAM (core view) ----------
+const POS_ORDER = ["QB", "RB", "WR", "TE"];
+function renderTeam(lid) {
+  subbar.innerHTML = "";
+  if (!data) return (view.innerHTML = needData());
+  const m = modelById(lid);
+  if (!m) { view.innerHTML = `<div class="empty"><h3>League not found</h3><a href="#leagues">Back to your leagues</a></div>`; return; }
+  store.lastLeague = lid;
+  const me = m.me, sell = store.sell[lid] ?? {};
+  const players = me.playerIds.map((id) => m.values.players.get(id)).filter(Boolean);
+  const starters = me.starters ?? new Set();
+  const o = store.modes[lid] || "", auto = autoMode(me, m.values);
+  const total = players.reduce((x, p) => x + p.value, 0) + me.picks.reduce((x, k) => x + k.value, 0);
+  const row = (p) => {
+    const on = !!sell[p.id], t = p.fcValue ? p.trend30 / Math.max(1, p.fcValue - p.trend30) : 0;
+    return `<div class="prow" data-open="${esc(p.id)}" role="button" tabindex="0" aria-label="Deals for ${esc(p.name)}">
+      ${hs(p.id, p.pos, 48, p.name)}
+      <div class="who2"><b>${esc(p.name)}</b><span class="muted small">${esc(p.age ?? "?")} · ${esc(p.team ?? "FA")}${starters.has(p.id) ? " · starter" : ""}</span>${p.injury ? `<span class="pill bad" style="margin:2px 0 0">${esc(p.injury)}</span>` : ""}</div>
+      <div class="num"><b>${fmtK(p.value)}</b><span class="small ${t > 0.02 ? "up" : t < -0.02 ? "down" : "muted"}">${Math.abs(t) > 0.02 ? (t > 0 ? "▲ " : "▼ ") + Math.round(Math.abs(t) * 100) + "%" : "flat"} 30d</span></div>
+      <div class="num"><b>${p.ppg}</b><span class="muted small">pts/gm</span></div>
+      <div class="deals" data-deals="${esc(p.id)}"><span class="muted small">Finding deals…</span></div>
+      <button class="star" data-star="${esc(p.id)}" aria-pressed="${on}" title="${on ? "On your sell list" : "Add to sell list"}" aria-label="${on ? "Remove from" : "Add to"} sell list">${on ? "★" : "☆"}</button>
+    </div>`;
+  };
+  view.innerHTML = `<a href="#leagues" class="muted small" style="text-decoration:none">← All teams</a>
+  <div class="card" style="margin:10px 0 20px;display:flex;align-items:center;gap:18px;flex-wrap:wrap">
+    <div><h2>${esc(m.league.name)}</h2><div class="muted">${esc(fmtLeague(m.settings))} · ${me.wins}-${me.losses} · ${ordinal(me.rank)} of ${m.teams.length} on lineup and record</div></div>
+    <span class="sp"></span>
+    <div style="text-align:right"><div class="cond" style="font-weight:800;font-size:28px;line-height:1">${fmtK(total)}</div><div class="muted small">team value incl. picks</div></div>
+    <select id="mode" aria-label="Your mode in this league" style="padding:10px;border-radius:10px;border:1px solid var(--line)"><option value="" ${!o ? "selected" : ""}>Auto (${esc(MODE[auto])})</option>${["rebuild", "contend", "neutral"].map((x) => `<option value="${x}" ${o === x ? "selected" : ""}>${MODE[x]}</option>`).join("")}</select>
+  </div>
+  ${POS_ORDER.map((pos) => {
+    const list = players.filter((p) => p.pos === pos).sort((a, b) => b.value - a.value);
+    return list.length ? `<section style="margin-bottom:18px"><div class="flex" style="margin-bottom:6px"><b class="eyebrow" style="font-size:16px;color:var(--${pos})">${pos}</b><span class="muted small">${list.length}</span></div><div class="card" style="padding:6px 10px">${list.map(row).join("")}</div></section>` : "";
+  }).join("")}
+  <section><b class="eyebrow" style="font-size:16px">PICKS</b><div class="card" style="padding:14px;margin-top:6px;display:flex;gap:8px;flex-wrap:wrap">${me.picks.map((k) => `<span class="get">${icon(k, 30)}${esc(k.label)}<span class="muted" style="font-weight:500">${esc(k.owner)} · ${fmtK(k.value)}</span></span>`).join("") || `<span class="muted">No picks</span>`}</div></section>`;
+
+  const open = (id) => openShop(id, lid, true);
+  view.querySelectorAll("[data-open]").forEach((r) => {
+    r.addEventListener("click", (e) => { if (!e.target.closest("[data-star]")) open(r.dataset.open); });
+    r.addEventListener("keydown", (e) => { if (e.key === "Enter") open(r.dataset.open); });
+  });
+  view.querySelectorAll("[data-star]").forEach((b) => b.addEventListener("click", () => {
+    const cur = store.sell, id = b.dataset.star;
+    if (cur[lid]?.[id]) delete cur[lid][id]; else (cur[lid] ??= {})[id] = { addedAt: new Date().toISOString().slice(0, 10), baseValue: m.values.players.get(id).fcValue };
+    store.sell = cur;
+    const on = !!cur[lid]?.[id];
+    b.textContent = on ? "★" : "☆"; b.setAttribute("aria-pressed", on);
+  }));
+  $("#mode").addEventListener("change", (e) => { const cur = store.modes; if (e.target.value) cur[lid] = e.target.value; else delete cur[lid]; store.modes = cur; memo.clear(); renderTeam(lid); });
+
+  // Fill deal previews a few at a time so the page stays responsive.
+  const cells = [...view.querySelectorAll("[data-deals]")];
+  const step = () => {
+    if (location.hash !== `#team-${lid}`) return;
+    const cell = cells.shift();
+    if (!cell) return;
+    const v = sellVariations(m, me.rosterId, cell.dataset.deals)[0];
+    const pk = v ? packagesFor(m, v) : [];
+    const b = pk[0];
+    cell.innerHTML = b ? `<span class="gets" style="margin:0">${b.get.slice(0, 3).map((a) => icon(a, 26)).join("")}</span><span class="small"><b>${pk.length} deal${pk.length > 1 ? "s" : ""}</b><span class="muted"> · best ${esc(b.buyer.name)}</span></span><b class="go">→</b>` : `<span class="muted small">No deals in your band</span><b class="go">→</b>`;
+    setTimeout(step, 0);
+  };
+  setTimeout(step, 30);
 }
 
 // ---------- router + load ----------
 const routes = { board: renderBoard, shop: renderShop, list: renderList, leagues: renderLeagues };
 function route() {
-  const r = routes[location.hash.slice(1)] ? location.hash.slice(1) : "board";
-  document.querySelectorAll("#tabs a").forEach((a) => a.setAttribute("aria-current", a.getAttribute("href") === `#${r}` ? "page" : "false"));
-  routes[r]();
+  const h = location.hash.slice(1);
+  if (h.startsWith("team-")) {
+    document.querySelectorAll("#tabs a").forEach((a) => a.setAttribute("aria-current", a.getAttribute("href") === "#leagues" ? "page" : "false"));
+    renderTeam(h.slice(5));
+  } else {
+    const r = routes[h] ? h : "leagues";
+    document.querySelectorAll("#tabs a").forEach((a) => a.setAttribute("aria-current", a.getAttribute("href") === `#${r}` ? "page" : "false"));
+    routes[r]();
+  }
+  window.scrollTo(0, 0);
 }
 window.addEventListener("hashchange", route);
 async function load(username) {

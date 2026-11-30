@@ -77,6 +77,8 @@ export const store = {
   set sell(v) { write("otb.sell", v); },
   get modes() { return read("otb.modes", {}); },
   set modes(v) { write("otb.modes", v); },
+  get lastLeague() { return read("otb.last", ""); },
+  set lastLeague(v) { write("otb.last", v); },
   get settings() { return { band: 0.1, threshold: 0.08, ...read("otb.settings", {}) }; },
   set settings(v) { write("otb.settings", v); },
   exportCode() { return btoa(unescape(encodeURIComponent(JSON.stringify({ sell: this.sell, modes: this.modes, settings: this.settings })))); },
