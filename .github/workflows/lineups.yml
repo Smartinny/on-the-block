@@ -1,0 +1,41 @@
+name: Lineup data
+
+# Kickoff times and projections for the Lineups page. Times are UTC.
+# Melbourne (AEDT) = UTC+11. Inactives drop ~90 min before kickoff.
+on:
+  schedule:
+    - cron: "0 21 * * 3"   # Wed 21:00 UTC = Thu 8am Melb, before Thursday night
+    - cron: "0 13 * * 6"   # Sat 13:00 UTC = Sun midnight Melb, weekend planning
+    - cron: "40 16 * * 0"  # Sun 16:40 UTC = Mon 3:40am Melb, early-game inactives
+    - cron: "0 19 * * 0"   # Sun 19:00 UTC = Mon 6am Melb, late-game inactives
+    - cron: "0 23 * * 0"   # Sun 23:00 UTC = Mon 10am Melb, Sunday night game
+    - cron: "45 23 * * 1"  # Mon 23:45 UTC = Tue 10:45am Melb, Monday night game
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["scripts/fetch-lineup-data.mjs", ".github/workflows/lineups.yml"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: data
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: node scripts/fetch-lineup-data.mjs
+      - name: Commit data
+        run: |
+          git config user.name "on-the-block-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add data/lineups
+          git diff --cached --quiet || git commit -m "data: lineup refresh $(date -u +%FT%H%MZ)"
+          git pull --rebase
+          git push

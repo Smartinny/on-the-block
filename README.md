@@ -7,6 +7,17 @@ Dynasty fantasy football **sell-side** trade finder for Sleeper. Works across ev
 - **Sell list:** the players you'd move at the right price. Saved in your browser; copy a code to move it between devices.
 - **Leagues:** your mode per league (rebuilding, contending, neutral), auto-detected or set by you.
 
+## Lineups (`lineups.html`)
+
+Weekly start/sit for every Sleeper league (not just dynasty), sorted by first kickoff.
+
+- **Fix:** starters on bye, Out, IR or empty, replaced from the bench. **Up:** a bench player clearly better (2+ pts). **Move:** early games into fixed slots, late games into FLEX/Superflex, so late swaps stay open.
+- Gaps the bench can't cover are flagged for waivers. Close calls show your 3 weakest starters and 3 best bench players.
+- ★ pins a player: he stays in unless he's ruled out or on bye. Superflex prefers a QB who's playing.
+- Projections come live from Sleeper (fallback `data/lineups/projections.json`); kickoff times from ESPN via `.github/workflows/lineups.yml`, which runs before Thursday, Sunday and Monday games.
+- Read-only: nothing is changed on Sleeper. "Copy changes for Claude" gives a list to set in Chrome.
+- Skips best ball leagues; IDP slots are left alone.
+
 ## How it works
 
 - Static site on GitHub Pages. Sleeper is called live from your browser (public API, no login).
