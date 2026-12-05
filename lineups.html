@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lineups · On The Block</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: matchday team sheet, quick to scan on a phone
+   IDEA: a coach's clipboard per league, ordered by kickoff
+   PICTURE: the kickoff rail at the top, then swap rows OUT -> IN
+   COLOUR/TYPE: On The Block turf green + hammer orange; Barlow Condensed numbers, Inter text
+   LAYOUT: one column on phones, two on desktop; leagues sorted by first kickoff */
+:root{--turf:#0d3b2c;--turf2:#14523d;--mint:#a9cbbb;--bg:#f3f2ec;--card:#fff;--ink:#14201b;--muted:#6b776f;--line:#e6e5dc;--soft:#f5f5f0;
+--hammer:#ff6a2b;--good:#1f8a5b;--goodbg:#e3f3ea;--bad:#b3261e;--badbg:#fbeeea;--warn:#9a5200;--warnbg:#fdf0dc;
+--QB:#c2410c;--RB:#15803d;--WR:#1d4ed8;--TE:#7e22ce;--K:#57534e;--DEF:#57534e}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+button,input{font:inherit;color:inherit}
+.cond{font-family:"Barlow Condensed",Inter,sans-serif}.muted{color:var(--muted)}.small{font-size:12.5px}
+.btn{min-height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:#fff;font-weight:600;cursor:pointer;color:var(--ink)}
+.btn.hot{background:var(--hammer);border-color:var(--hammer);color:#fff}
+.btn:focus-visible,a:focus-visible,input:focus-visible,.pin:focus-visible,summary:focus-visible{outline:3px solid var(--hammer);outline-offset:2px}
+</style>
+</head>
+<body>
+<style>
+.top{background:var(--turf);color:#fff}
+.bar{display:flex;align-items:center;gap:20px;padding:14px max(4vw,16px);flex-wrap:wrap;max-width:1240px;margin:0 auto}
+.brand{font:800 24px/1 "Barlow Condensed",sans-serif;margin:0;letter-spacing:.02em}.brand a{color:#fff;text-decoration:none}
+.brand b{background:var(--hammer);padding:2px 6px;border-radius:4px}
+nav{display:flex;gap:4px;flex-wrap:wrap}
+nav a{color:#ffffffa6;text-decoration:none;font-weight:600;padding:8px 12px;border-radius:8px}
+nav a[aria-current=page]{color:#fff;background:#ffffff1a}
+.who{margin-left:auto;display:flex;gap:8px}
+.who input{width:170px;padding:10px 12px;border-radius:10px;border:1px solid #ffffff33;background:#ffffff14;color:#fff;font-size:16px}
+.hero{max-width:1240px;margin:0 auto;padding:8px max(4vw,16px) 26px}
+.hero h1{font:800 clamp(34px,6vw,52px)/1.02 "Barlow Condensed",sans-serif;margin:6px 0 4px;text-wrap:balance}
+.hero p{margin:0;color:var(--mint)}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:18px 0 14px}
+.stat{background:#ffffff12;border-radius:16px;padding:12px 14px}
+.stat b{display:block;font:800 clamp(28px,5vw,40px)/1 "Barlow Condensed",sans-serif}
+.stat span{font-size:12.5px;color:var(--mint)}
+.stat.bad b{color:#ff9a7a}.stat.up b{color:#8fe0b5}
+.rail{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;scroll-snap-type:x mandatory}
+.slot{scroll-snap-align:start;flex:none;background:#ffffff12;border-radius:12px;padding:8px 12px;min-width:120px}
+.slot b{display:block;font:700 18px/1.1 "Barlow Condensed",sans-serif;white-space:nowrap}
+.slot span{font-size:12px;color:var(--mint)}.slot.now{background:var(--hammer)}.slot.now span{color:#fff}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+@media(max-width:600px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.who{margin-left:0;width:100%}.who input{flex:1;width:auto}}
+</style>
+<header class="top">
+  <div class="bar">
+    <p class="brand"><a href="./">ON THE <b>BLOCK</b></a></p>
+    <nav><a href="./#leagues">My teams</a><a href="./#board">Sell windows</a><a href="./#shop">Shop</a><a href="./#list">Sell list</a><a href="./lineups.html" aria-current="page">Lineups</a></nav>
+    <form class="who" id="who"><input id="username" placeholder="Sleeper username" autocomplete="username" aria-label="Sleeper username"><button class="btn hot" type="submit">Load</button></form>
+  </div>
+  <section class="hero" aria-live="polite">
+    <h1 id="title">This week's lineups</h1>
+    <p id="sub">Loading your leagues…</p>
+    <div class="stats" id="stats"></div>
+    <div class="rail" id="rail" aria-label="Kickoffs this week"></div>
+    <div class="actions"><button class="btn hot" id="copy" type="button" disabled>Copy changes for Claude</button><button class="btn" id="refresh" type="button">Refresh</button></div>
+  </section>
+</header>
+
+<style>
+main{max-width:1240px;margin:0 auto;padding:22px max(4vw,16px) 60px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,520px),1fr));gap:16px;align-items:start}
+.card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:16px}
+.head{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.head h2{font:800 22px/1.1 "Barlow Condensed",sans-serif;margin:0;flex:1}
+.pill{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:600;padding:3px 9px;border-radius:99px;background:var(--soft);color:var(--muted);white-space:nowrap}
+.pill.bad{background:var(--badbg);color:var(--bad)}.pill.good{background:var(--goodbg);color:var(--good)}.pill.warn{background:var(--warnbg);color:var(--warn)}.pill.hot{background:var(--hammer);color:#fff}
+.row{display:grid;grid-template-columns:52px minmax(0,1fr) 20px minmax(0,1fr) 56px;gap:8px;align-items:center;padding:10px 0;border-top:1px solid #efeee6}
+.row:first-of-type{border-top:0}
+.tag{font:700 11px/1 Inter;padding:5px 0;border-radius:6px;text-align:center;color:#fff}
+.tag.must{background:var(--bad)}.tag.upgrade{background:var(--good)}.tag.order{background:var(--muted)}
+.pl{display:flex;gap:8px;align-items:center}
+.pl img{width:34px;height:34px;border-radius:50%;object-fit:cover;object-position:top;background:#eef0ec;flex:none;box-shadow:inset 0 0 0 2px var(--pc)}
+.pl b{display:block;font-weight:600;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pl small{display:block;color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pl.out b{color:var(--muted);text-decoration:line-through}
+.arrow{color:var(--hammer);font-weight:800;text-align:center}
+.gain{font:800 20px/1 "Barlow Condensed",sans-serif;text-align:right;white-space:nowrap}
+.gain.up{color:var(--good)}
+.gap{margin-top:10px;padding:10px 12px;border-radius:12px;background:var(--warnbg);color:var(--warn);font-weight:600;font-size:13px}
+details{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+summary{cursor:pointer;font-weight:600;min-height:32px;display:flex;align-items:center}
+.cc{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:8px}
+.cc h3{font:700 13px/1 "Barlow Condensed",sans-serif;letter-spacing:.06em;margin:0 0 6px;color:var(--muted)}
+.mini{display:grid;grid-template-columns:minmax(0,1fr) auto 36px;gap:6px;align-items:center;padding:6px 0}
+.mini .n{font:800 18px/1 "Barlow Condensed",sans-serif}
+.pin{width:36px;height:36px;border-radius:10px;border:1px solid var(--line);background:#fff;cursor:pointer;color:var(--muted);font-size:16px}
+.pin[aria-pressed=true]{background:#fff3ec;border-color:var(--hammer);color:var(--hammer)}
+.done{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.sec{font:800 26px/1.05 "Barlow Condensed",sans-serif;margin:26px 0 10px}
+.empty{text-align:center;padding:48px 16px;color:var(--muted)}
+.toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:12px;font-weight:600;z-index:20}
+@media(max-width:600px){.row{grid-template-columns:44px minmax(0,1fr) 44px;row-gap:4px}.row .arrow{display:none}.row .pl.in{grid-column:2}.row .gain{grid-row:1/3;grid-column:3}.cc{grid-template-columns:1fr}}
+</style>
+<main id="view"><p class="empty">Loading…</p></main>
+
+<script type="module">
+import { planTeam, changeText, isBestBall } from "./src/lineup.js";
+{
+const SLEEPER = "https://api.sleeper.app/v1";
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+const getJSON = async (url) => { const r = await fetch(url, { cache: "no-store" }); if (!r.ok) throw new Error(`${r.status} ${url}`); return r.json(); };
+const when = (ms) => !isFinite(ms) ? "—" : new Date(ms).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }).replace(" AM", "am").replace(" PM", "pm");
+const img = (id, pos) => `<img loading="lazy" alt="" style="--pc:var(--${esc(pos) || "K"})" src="https://sleepercdn.com/content/nfl/players/thumb/${encodeURIComponent(id)}.jpg" onerror="this.style.visibility='hidden'">`;
+let pins = new Set(read("otb.pins", []));
+let last = null;
+
+async function load(username) {
+  $("#sub").textContent = "Loading your leagues…";
+  const state = await getJSON(`${SLEEPER}/state/nfl`);
+  const season = state.season, week = state.week;
+  const user = await getJSON(`${SLEEPER}/user/${encodeURIComponent(username)}`);
+  if (!user?.user_id) throw new Error(`No Sleeper user called "${username}"`);
+  const leagues = (await getJSON(`${SLEEPER}/user/${user.user_id}/leagues/nfl/${season}`)).filter((l) => l.status === "in_season");
+  const schedule = await getJSON("./data/lineups/schedule.json").catch(() => null);
+  if (!schedule || String(schedule.week) !== String(week)) throw new Error(`Kickoff times for week ${week} aren't saved yet. Run "Lineup data" in GitHub Actions.`);
+  let projections;
+  try {
+    const pos = ["QB", "RB", "WR", "TE", "K", "DEF"].map((p) => `position[]=${p}`).join("&");
+    const rows = await getJSON(`https://api.sleeper.com/projections/nfl/${season}/${week}?season_type=regular&${pos}`);
+    projections = Object.fromEntries(rows.map((r) => [r.player_id, r]));
+  } catch {
+    projections = (await getJSON("./data/lineups/projections.json")).p;
+  }
+  const now = Date.now();
+  const games = Object.fromEntries(Object.entries(schedule.games).map(([t, g]) => [t, { ...g, state: now >= g.kick ? "in" : "pre" }]));
+  const plans = [], skipped = [];
+  for (const league of leagues) {
+    if (isBestBall(league)) { skipped.push(`${league.name.trim()} (best ball)`); continue; }
+    const rosters = await getJSON(`${SLEEPER}/league/${league.league_id}/rosters`);
+    const roster = rosters.find((r) => r.owner_id === user.user_id || (r.co_owners ?? []).includes(user.user_id));
+    if (!roster) continue;
+    plans.push({ league, plan: planTeam({ league, roster, projections, games, pins }) });
+  }
+  last = { week, plans, skipped, games, username };
+  render();
+}
+
+function render() {
+  const { week, plans, skipped, games } = last;
+  const all = plans.flatMap((p) => p.plan.changes);
+  const must = all.filter((c) => c.kind === "must").length, ups = all.length - must;
+  const moves = plans.reduce((s, p) => s + p.plan.moves.length, 0), gaps = plans.reduce((s, p) => s + p.plan.gaps.length, 0);
+  $("#title").textContent = `Week ${week} lineups`;
+  $("#sub").textContent = `${plans.length} leagues, sorted by first kickoff${skipped.length ? ` · skipped ${skipped.join(", ")}` : ""}`;
+  $("#stats").innerHTML = [["bad", must, "must-fix"], ["up", ups, "upgrades"], ["", moves, "slot moves"], ["", gaps, "need waivers"]]
+    .map(([c, n, l]) => `<div class="stat ${n ? c : ""}"><b>${n}</b><span>${l}</span></div>`).join("");
+  const kicks = [...new Set(Object.values(games).map((g) => g.kick))].sort((a, b) => a - b);
+  const next = kicks.find((k) => k > Date.now());
+  $("#rail").innerHTML = kicks.map((k) => {
+    const n = Object.values(games).filter((g) => g.kick === k).length / 2;
+    return `<div class="slot ${k === next ? "now" : ""}"><b>${esc(when(k))}</b><span>${k < Date.now() ? "locked" : `${n} game${n > 1 ? "s" : ""}`}</span></div>`;
+  }).join("");
+  $("#copy").disabled = !(all.length || moves);
+
+  const todo = plans.filter((p) => p.plan.changes.length || p.plan.moves.length || p.plan.gaps.length).sort((a, b) => a.plan.firstKick - b.plan.firstKick);
+  const ok = plans.filter((p) => !todo.includes(p));
+  $("#view").innerHTML = (todo.length ? `<div class="grid">${todo.map(card).join("")}</div>` : `<div class="empty"><h2 class="sec">All set</h2>Every lineup already matches the plan.</div>`)
+    + (ok.length ? `<h2 class="sec">No changes</h2><div class="done">${ok.map((p) => `<span class="pill good">${esc(p.league.name.trim())}</span>`).join("")}</div><div class="grid" style="margin-top:12px">${ok.map((p) => closeCalls(p, true)).join("")}</div>` : "");
+}
+
+const who = (p, cls = "") => `<div class="pl ${cls}">${img(p.id, p.pos)}<div><b>${esc(p.name)}</b><small>${esc(p.pos ?? "")} · ${esc(p.opp)} · ${esc(when(p.kick))}${p.why ? ` · ${esc(p.why)}` : p.inj ? ` · ${esc(p.inj)}` : ""}</small></div></div>`;
+
+function card({ league, plan }) {
+  const rows = plan.changes.map((c) => `<div class="row"><span class="tag ${c.kind}">${c.kind === "must" ? "FIX" : "UP"}</span>${who(c.out, "out")}<span class="arrow">→</span>${c.in ? who(c.in, "in") : "<span>—</span>"}<span class="gain up">+${c.gain}</span></div>`).join("")
+    + plan.moves.map((m) => `<div class="row"><span class="tag order">MOVE</span>${who(m.p)}<span class="arrow">→</span><div class="pl"><div><b>${esc(m.from)} → ${esc(m.to)}</b><small>later game in the flex</small></div></div><span></span></div>`).join("");
+  const gaps = plan.gaps.map((g) => `<div class="gap">${esc(g.slot)}: ${esc(g.p.name)} (${esc(g.p.why ?? "0 pts")}) and nobody on the bench covers it. Check waivers.</div>`).join("");
+  return `<article class="card"><div class="head"><h2>${esc(league.name.trim())}</h2><span class="pill hot">${esc(when(plan.firstKick))}</span><span class="pill">${plan.projected} pts</span>${plan.idp ? `<span class="pill warn">IDP not covered</span>` : ""}</div>${rows}${gaps}${closeCalls({ league, plan })}</article>`;
+}
+
+function closeCalls({ league, plan }, standalone = false) {
+  const line = (x) => { const p = x.p ?? x; return `<div class="mini"><div class="pl">${img(p.id, p.pos)}<div><b>${esc(p.name)}</b><small>${esc(x.slot ?? p.pos ?? "")} · ${esc(p.opp)} · ${esc(when(p.kick))}${p.inj ? ` · ${esc(p.inj)}` : ""}</small></div></div><span class="n">${p.pts}</span><button class="pin" type="button" data-pin="${esc(p.id)}" aria-pressed="${pins.has(p.id)}" title="Keep starting this player">★</button></div>`; };
+  const body = `<div class="cc"><div><h3>WEAKEST STARTERS</h3>${plan.weakest.map(line).join("")}</div><div><h3>BEST ON THE BENCH</h3>${plan.bench.map(line).join("") || '<p class="muted small">Nobody useful.</p>'}</div></div>`;
+  return standalone
+    ? `<details class="card"><summary>${esc(league.name.trim())} · close calls</summary>${body}</details>`
+    : `<details><summary>Close calls</summary>${body}</details>`;
+}
+
+function toast(t) { const d = document.createElement("div"); d.className = "toast"; d.textContent = t; document.body.append(d); setTimeout(() => d.remove(), 2200); }
+
+$("#view").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-pin]"); if (!b) return;
+  const id = b.dataset.pin; pins.has(id) ? pins.delete(id) : pins.add(id); write("otb.pins", [...pins]);
+  toast(pins.has(id) ? "Pinned: stays in unless ruled out" : "Unpinned");
+  run(last.username);
+});
+$("#copy").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText(changeText(last.plans, last.week)); toast("Copied. Paste it to Claude."); } catch { toast("Couldn't copy"); }
+});
+$("#refresh").addEventListener("click", () => last && run(last.username));
+$("#who").addEventListener("submit", (e) => { e.preventDefault(); const u = $("#username").value.trim(); if (u) { write("otb.user", u); run(u); } });
+
+async function run(u) {
+  try { await load(u); } catch (err) { $("#sub").textContent = err.message; $("#view").innerHTML = `<p class="empty">${esc(err.message)}</p>`; }
+}
+const u = read("otb.user", "");
+$("#username").value = u;
+if (u) run(u); else { $("#sub").textContent = "Enter your Sleeper username."; $("#view").innerHTML = ""; }
+}
+</script>
+</body>
+</html>
