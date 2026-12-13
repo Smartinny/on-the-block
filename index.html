@@ -64,6 +64,12 @@ h2{font:800 30px/1.05 "Barlow Condensed",sans-serif;margin:0}
 .get{display:inline-flex;align-items:center;gap:6px;background:var(--soft);border-radius:99px;padding:3px 10px 3px 3px;font-size:12px;font-weight:600}
 .score{font:800 26px/1 "Barlow Condensed",sans-serif;text-align:right}
 .deal{display:grid;grid-template-columns:minmax(0,1fr) 160px minmax(0,1fr);align-items:center;gap:12px}
+.swaps{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px}
+.swap{border:0;cursor:pointer;font:inherit;font-size:12px;font-weight:600}
+.swap:hover{background:#e4e7e2}
+.dot{width:8px;height:8px;border-radius:50%;background:#c9cec8;display:inline-block}
+.dot.good{background:var(--good)}
+.dot.warn{background:var(--warn)}
 .asset{display:flex;align-items:center;gap:14px;margin-top:12px}
 .asset .nm{font:800 26px/1.05 "Barlow Condensed",sans-serif}
 .tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}

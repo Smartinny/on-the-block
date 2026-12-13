@@ -145,11 +145,17 @@ function renderShop() {
   if (list[S.sel]) bindDetail(m, list[S.sel]);
 }
 
-function sideHtml(assets, big) {
+function swapHtml(p, a) {
+  const alts = p.swaps?.[a.key];
+  if (!alts?.length) return "";
+  return `<div class="swaps"><span class="muted small">Or swap for</span>${alts.map((s) => `<button class="get swap" data-swap="${esc(a.key)}|${esc(s.asset.key)}" title="${esc(s.odds)}">${icon(s.asset, 26)}${esc(s.asset.kind === "pick" ? s.asset.label : shortName(s.asset.label) + (s.asset.age ? " " + s.asset.age : ""))}<i class="dot ${s.odds === "Likely" ? "good" : s.odds === "Fair shot" ? "warn" : ""}"></i></button>`).join("")}</div>`;
+}
+
+function sideHtml(assets, big, p) {
   return assets.map((a, i) => {
     const size = i === 0 && big ? 96 : 64;
     const sub = a.kind === "pick" ? `${a.band === "mid" ? "" : `projected ${a.band} · `}from ${a.owner.replace(/[()]/g, "").trim() || "?"}` : `${a.pos} · ${a.age ?? "?"}${a.team ? " · " + a.team : ""} · ${a.ppg} pts/gm`;
-    return `<div class="asset">${icon(a, size)}<div><div class="nm" style="font-size:${size > 64 ? 32 : 24}px">${esc(a.label)}</div><div class="muted small">${esc(sub)}</div>${a.injury ? `<span class="pill bad">${esc(a.injury)}</span>` : ""}<div class="cond" style="font-weight:800;font-size:20px;margin-top:4px">${fmtK(a.value)}</div></div></div>`;
+    return `<div class="asset">${icon(a, size)}<div><div class="nm" style="font-size:${size > 64 ? 32 : 24}px">${esc(a.label)}</div><div class="muted small">${esc(sub)}</div>${a.injury ? `<span class="pill bad">${esc(a.injury)}</span>` : ""}<div class="cond" style="font-weight:800;font-size:20px;margin-top:4px">${fmtK(a.value)}</div>${p && a.kind === "player" ? swapHtml(p, a) : ""}</div></div>`;
   }).join("");
 }
 
@@ -177,7 +183,7 @@ function detail(m, p) {
       <div class="muted small">value ${p.ratio >= 1 ? "your way" : "their way"}</div>
       <div style="margin-top:8px"><span class="pill ${p.odds === "Likely" ? "good" : p.odds === "Fair shot" ? "warn" : ""}">${esc(p.odds)}</span></div>
     </div>
-    <div><div class="eyebrow" style="color:var(--good)">YOU GET · ${esc(p.buyer.name.toUpperCase())}</div>${sideHtml(p.get, false)}</div>
+    <div><div class="eyebrow" style="color:var(--good)">YOU GET · ${esc(p.buyer.name.toUpperCase())}</div>${sideHtml(p.get, false, p)}</div>
   </div></section>
   <section class="tiles">
     ${tile("Win now", pct(imp.winNow), col(imp.winNow >= 0), wb, wa, lost.length ? `Starting lineup loses ${esc(lost.join(", "))}` : "Starting lineup holds")}
@@ -196,6 +202,18 @@ function detail(m, p) {
   </div></div>`;
 }
 function bindDetail(m, p) {
+  // Swap one incoming player for a similar option; the swapped-out player becomes an option back.
+  document.querySelectorAll("[data-swap]").forEach((b) => b.addEventListener("click", () => {
+    const [from, to] = b.dataset.swap.split("|");
+    const alts = p.swaps[from], pick = alts.find((s) => s.asset.key === to);
+    const out = p.get.find((x) => x.key === from);
+    const q = { ...pick.pkg, buyer: p.buyer };
+    q.swaps = { ...p.swaps };
+    delete q.swaps[from];
+    q.swaps[to] = [{ asset: out, odds: p.odds, score: p.score, pkg: p }, ...alts.filter((s) => s.asset.key !== to)].slice(0, 3);
+    $("#detail").innerHTML = detail(m, q);
+    bindDetail(m, q);
+  }));
   $("#copy")?.addEventListener("click", async () => {
     const txt = `Trade idea (${m.league.name}): I send ${p.give.map((a) => a.label).join(" + ")}; you send ${p.get.map((a) => a.label).join(" + ")}. Interested?`;
     try { await navigator.clipboard.writeText(txt); toast("Offer copied"); } catch { toast(txt); }

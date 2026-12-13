@@ -253,6 +253,54 @@ export function packagesForBuyer(model, me, buyer, sellAssets, opts = {}) {
     .filter((a) => a.kind === "player" ? lens(a, "rebuild") <= 1 && lens(a, myMode) <= 1 : a.round >= 2)
     .sort((a, b) => b.value - a.value).slice(0, 4);
 
+  // Tank check: a rebuilding team only buys youth and gets no credit for points now.
+  const buys = (a) => theirMode !== "rebuild" || a.kind === "pick" || (a.age != null && a.age <= (YOUNG[a.pos] ?? 25) + 1);
+
+  const evaluate = (give, get) => {
+    if (!give.filter((a) => a.kind === "player").every(buys)) return null;
+    const sw = give.length > sellAssets.length ? give[give.length - 1] : null;
+    const ratio = sideValue(get) / sideValue(give);
+    if (ratio < 1 - band || ratio > 1 + band) return null;
+
+    // Your lens: do you come out ahead for your plan?
+    const myDelta = sideValue(get, (a) => a.value * lens(a, myMode)) / sideValue(give, (a) => a.value * lens(a, myMode));
+    if (myDelta < 0.98) return null;
+
+    // Their lineup after the deal: need gates contenders; rebuilders ignore it.
+    const giveIds = new Set(get.filter((a) => a.kind === "player").map((a) => a.id));
+    const afterIds = [...buyer.playerIds.filter((id) => !giveIds.has(id)), ...give.filter((a) => a.kind === "player").map((a) => a.id)];
+    const after = bestLineup(afterIds, settings.slots, values.players).total;
+    const gain = after - beforeTheirs;
+    const gainShare = beforeTheirs > 0 ? gain / beforeTheirs : 0;
+    if (theirMode === "contend" && gain <= 0) return null;
+    const needBoost = theirMode === "rebuild" ? 1 : 1 + clamp(gainShare * 3, -0.1, 0.2);
+    const theirDelta = (sideValue(give, (a) => a.value * lens(a, theirMode)) * needBoost) / sideValue(get, (a) => a.value * lens(a, theirMode));
+    if (theirDelta < 0.98) return null;
+
+    // Your lineup after: contenders can't give up points now; neutral teams only a little.
+    const getIds = get.filter((a) => a.kind === "player").map((a) => a.id);
+    const giveIdSet = new Set(give.filter((a) => a.kind === "player").map((a) => a.id));
+    const myAfter = bestLineup([...me.playerIds.filter((id) => !giveIdSet.has(id)), ...getIds], settings.slots, values.players).total;
+    const myWinNow = myBefore > 0 ? myAfter / myBefore - 1 : 0;
+    if (myMode === "contend" && myWinNow < -0.03) return null;
+    if (myMode === "neutral" && myWinNow < -0.12) return null;
+    const fairness = clamp(1 - Math.abs(ratio - 1.02) / band, 0, 1);
+    const fit = myMode === "contend" ? clamp((myWinNow + 0.03) / 0.1, 0, 1) : clamp((myDelta - 0.98) / 0.2, 0, 1);
+    const need = theirMode === "rebuild" ? 0 : clamp(gainShare * 8, 0, 1);
+    const odds = clamp((theirDelta - 0.98) / 0.15, 0, 1);
+    // Fewer pieces are easier to accept and cost them fewer roster spots.
+    const clutter = 5 * (get.length - 1) + (sw ? 4 : 0);
+    const score = Math.max(0, Math.round(30 * fairness + 25 * fit + 25 * need + 20 * odds - clutter));
+    const extraPlayers = give.filter((a) => a.kind === "player").length - giveIds.size;
+    const over = buyer.playerIds.length + extraPlayers - settings.rosterSize;
+    return {
+      give, get, ratio, myDelta, theirDelta, gain, gainShare, myWinNow, score, theirMode,
+      type: typeLabel(give, get),
+      odds: theirDelta >= 1.08 ? "Likely" : theirDelta >= 1.0 ? "Fair shot" : "Stretch",
+      rosterNote: over > 0 ? `They'll need to drop ${over}` : null,
+    };
+  };
+
   const out = [];
   const sweetOpts = [null, ...sweeteners];
   for (let k = 1; k <= 3; k++) {
@@ -260,54 +308,29 @@ export function packagesForBuyer(model, me, buyer, sellAssets, opts = {}) {
       const flat = get.reduce((x, a) => x + a.value, 0);
       if (flat < sellRaw * 0.6 || flat > sellRaw * 2.2) continue;
       for (const sw of sweetOpts) {
-        const give = sw ? [...sellAssets, sw] : sellAssets;
-        const giveRaw = sw ? sideValue(give) : sellRaw;
-        const getRaw = sideValue(get);
-        const ratio = getRaw / giveRaw;
-        if (ratio < 1 - band || ratio > 1 + band) continue;
-
-        // Your lens: do you come out ahead for your plan?
-        const myDelta = sideValue(get, (a) => a.value * lens(a, myMode)) / sideValue(give, (a) => a.value * lens(a, myMode));
-        if (myDelta < 0.98) continue;
-
-        // Their lineup after the deal: need gates contenders.
-        const giveIds = new Set(get.filter((a) => a.kind === "player").map((a) => a.id));
-        const afterIds = [...buyer.playerIds.filter((id) => !giveIds.has(id)), ...give.filter((a) => a.kind === "player").map((a) => a.id)];
-        const after = bestLineup(afterIds, settings.slots, values.players).total;
-        const gain = after - beforeTheirs;
-        const gainShare = beforeTheirs > 0 ? gain / beforeTheirs : 0;
-        if (theirMode === "contend" && gain <= 0) continue;
-        const needBoost = 1 + clamp(gainShare * 3, -0.1, 0.2);
-        const theirDelta = (sideValue(give, (a) => a.value * lens(a, theirMode)) * needBoost) / sideValue(get, (a) => a.value * lens(a, theirMode));
-        if (theirDelta < 0.98) continue;
-
-        // Your lineup after: contenders can't give up points now; neutral teams only a little.
-        const getIds = get.filter((a) => a.kind === "player").map((a) => a.id);
-        const giveIdSet = new Set(give.filter((a) => a.kind === "player").map((a) => a.id));
-        const myAfter = bestLineup([...me.playerIds.filter((id) => !giveIdSet.has(id)), ...getIds], settings.slots, values.players).total;
-        const myWinNow = myBefore > 0 ? myAfter / myBefore - 1 : 0;
-        if (myMode === "contend" && myWinNow < -0.03) continue;
-        if (myMode === "neutral" && myWinNow < -0.12) continue;
-        const fairness = clamp(1 - Math.abs(ratio - 1.02) / band, 0, 1);
-        const fit = myMode === "contend" ? clamp((myWinNow + 0.03) / 0.1, 0, 1) : clamp((myDelta - 0.98) / 0.2, 0, 1);
-        const need = clamp(gainShare * 8, 0, 1);
-        const odds = clamp((theirDelta - 0.98) / 0.15, 0, 1);
-        // Fewer pieces are easier to accept and cost them fewer roster spots.
-        const clutter = 5 * (get.length - 1) + (sw ? 4 : 0);
-        const score = Math.max(0, Math.round(30 * fairness + 25 * fit + 25 * need + 20 * odds - clutter));
-        const extraPlayers = give.filter((a) => a.kind === "player").length - giveIds.size;
-        const over = buyer.playerIds.length + extraPlayers - settings.rosterSize;
-        out.push({
-          give, get, ratio, myDelta, theirDelta, gain, gainShare, myWinNow, score,
-          type: typeLabel(give, get),
-          odds: theirDelta >= 1.08 ? "Likely" : theirDelta >= 1.0 ? "Fair shot" : "Stretch",
-          rosterNote: over > 0 ? `They'll need to drop ${over}` : null,
-        });
+        const p = evaluate(sw ? [...sellAssets, sw] : sellAssets, get);
+        if (p) out.push(p);
       }
     }
   }
-  out.sort((a, b) => b.score - a.score);
-  return diversify(out, opts.max ?? 10);
+
+  // Swaps: for each player you'd get, other assets from the same buyer that still make the deal work.
+  const kept = diversify(out.sort((a, b) => b.score - a.score), opts.max ?? 10);
+  for (const p of kept) {
+    const inDeal = new Set(p.get.map((a) => a.key));
+    p.swaps = {};
+    for (const a of p.get.filter((x) => x.kind === "player")) {
+      const alts = [];
+      for (const b of pool) {
+        if (inDeal.has(b.key) || Math.abs(b.value / a.value - 1) > 0.25) continue;
+        const q = evaluate(p.give, p.get.map((x) => (x.key === a.key ? b : x)));
+        if (q) alts.push({ asset: b, odds: q.odds, score: q.score, pkg: q });
+      }
+      p.swaps[a.key] = alts.sort((x, y) => (x.asset.kind === "player" ? 0 : 1) - (y.asset.kind === "player" ? 0 : 1) || y.score - x.score).slice(0, 3);
+    }
+  }
+  return kept;
+
 }
 
 // Keep variety: best of each type first, then the rest by score.

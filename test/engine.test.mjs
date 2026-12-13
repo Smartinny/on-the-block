@@ -179,3 +179,35 @@ test("partner-first: rank partners, then six packages with one of them", () => {
   assert.ok(pk.every((p) => p.buyer === fits[0].team));
   assert.ok(ms < 3000);
 });
+
+test("tank check: rebuilding buyers never take a vet and get no win-now credit", () => {
+  const values = buildValueIndex(fc, dp, settingsFromLeague(league));
+  const m = buildLeague({ league, rosters, users, tradedPicks, values });
+  const me = m.teams.find((t) => t.tier === "middle");
+  const vets = me.playerIds.map((id) => values.players.get(id)).filter((p) => p.age >= 28 && p.value > 1000);
+  assert.ok(vets.length, "fixture has a vet");
+  for (const v of vets) {
+    const buyers = shop(m, me.rosterId, [v.id], { myMode: "rebuild" });
+    assert.ok(buyers.every((b) => b.team.tier !== "rebuilder"), `no rebuilder buys ${v.name} (${v.age})`);
+  }
+});
+
+test("swaps: each alternative is a different asset and still a valid deal", () => {
+  const values = buildValueIndex(fc, dp, settingsFromLeague(league));
+  const m = buildLeague({ league, rosters, users, tradedPicks, values });
+  let checked = 0;
+  for (const me of m.teams) for (const id of me.playerIds) {
+    const p0 = values.players.get(id);
+    if (!p0 || p0.value < 2000) continue;
+    for (const b of shop(m, me.rosterId, [id], { myMode: "neutral" })) for (const p of b.packages) {
+      for (const [key, alts] of Object.entries(p.swaps)) for (const s of alts) {
+        assert.ok(!p.get.some((a) => a.key === s.asset.key));
+        assert.ok(s.pkg.get.some((a) => a.key === s.asset.key) && !s.pkg.get.some((a) => a.key === key));
+        assert.ok(s.pkg.ratio >= 0.9 && s.pkg.ratio <= 1.1);
+        checked++;
+      }
+    }
+  }
+  console.log(`checked ${checked} swaps`);
+  assert.ok(checked > 0);
+});
