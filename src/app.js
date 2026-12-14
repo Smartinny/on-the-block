@@ -14,7 +14,12 @@ const setStatus = (t) => (statusEl.textContent = t);
 const TINT = { QB: "#e9b79f", RB: "#a9cfb4", WR: "#a9bde8", TE: "#c9b1e0" };
 const modeOf = (m) => store.modes[m.league.league_id] || autoMode(m.me, m.values);
 const MODE = { rebuild: "Rebuilding", contend: "Contending", neutral: "Neutral" };
-const modelById = (id) => data?.models.find((m) => m.league.league_id === id);
+const modelById = (id) => {
+  const m = data?.models.find((x) => x.league.league_id === id);
+  if (m) m.locked = new Set(store.locks[id] ?? []);
+  return m;
+};
+const isLocked = (m, id) => (store.locks[m.league.league_id] ?? []).includes(id);
 function toast(t) { const d = document.createElement("div"); d.className = "toast"; d.textContent = t; document.body.append(d); setTimeout(() => d.remove(), 1800); }
 
 // ---------- headshots ----------
@@ -48,7 +53,8 @@ function myPlayers() {
   return [...map.values()].sort((a, b) => b.value - a.value);
 }
 function packagesFor(m, variation) {
-  const key = `${m.league.league_id}|${variation.key}|${variation.assets.map((a) => a.key).join(",")}|${modeOf(m)}|${store.settings.band}`;
+  m.locked = new Set(store.locks[m.league.league_id] ?? []);
+  const key = `${m.league.league_id}|${[...m.locked].join(",")}|${variation.key}|${variation.assets.map((a) => a.key).join(",")}|${modeOf(m)}|${store.settings.band}`;
   if (!memo.has(key)) memo.set(key, allPackages(shopAssets(m, m.me.rosterId, variation.assets, { myMode: modeOf(m), band: store.settings.band, max: 6 })));
   return memo.get(key);
 }
@@ -228,7 +234,7 @@ function windows() {
     if (!m) continue;
     for (const [pid, entry] of Object.entries(players)) {
       const p = m.values.players.get(pid);
-      if (!p || !m.me.playerIds.includes(pid)) continue;
+      if (!p || !m.me.playerIds.includes(pid) || isLocked(m, pid)) continue;
       const hist = historyFor(m, pid);
       const w = sellWindow(entry, p.fcValue, hist, data.usage?.p?.[pid], th);
       const g = groups.get(pid) ?? { pid, name: p.name, pos: p.pos, age: p.age, value: p.value, items: [], hist };
@@ -361,14 +367,16 @@ function renderTeam(lid) {
   const o = store.modes[lid] || "", auto = autoMode(me, m.values);
   const total = players.reduce((x, p) => x + p.value, 0) + me.picks.reduce((x, k) => x + k.value, 0);
   const row = (p) => {
+    const lk = isLocked(m, p.id);
     const on = !!sell[p.id], t = p.fcValue ? p.trend30 / Math.max(1, p.fcValue - p.trend30) : 0;
     return `<div class="prow" data-open="${esc(p.id)}" role="button" tabindex="0" aria-label="Deals for ${esc(p.name)}">
       ${hs(p.id, p.pos, 48, p.name)}
       <div class="who2"><b>${esc(p.name)}</b><span class="muted small">${esc(p.age ?? "?")} · ${esc(p.team ?? "FA")}${starters.has(p.id) ? " · starter" : ""}</span>${p.injury ? `<span class="pill bad" style="margin:2px 0 0">${esc(p.injury)}</span>` : ""}</div>
       <div class="num"><b>${fmtK(p.value)}</b><span class="small ${t > 0.02 ? "up" : t < -0.02 ? "down" : "muted"}">${Math.abs(t) > 0.02 ? (t > 0 ? "▲ " : "▼ ") + Math.round(Math.abs(t) * 100) + "%" : "flat"} 30d</span></div>
       <div class="num"><b>${p.ppg}</b><span class="muted small">pts/gm</span></div>
-      <div class="deals" data-deals="${esc(p.id)}"><span class="muted small">Finding deals…</span></div>
-      <button class="star" data-star="${esc(p.id)}" aria-pressed="${on}" title="${on ? "On your sell list" : "Add to sell list"}" aria-label="${on ? "Remove from" : "Add to"} sell list">${on ? "★" : "☆"}</button>
+      <div class="deals" ${lk ? "" : `data-deals="${esc(p.id)}"`}>${lk ? `<span class="muted small">🔒 Off limits</span>` : `<span class="muted small">Finding deals…</span>`}</div>
+      <button class="star lock" data-lock="${esc(p.id)}" aria-pressed="${lk}" title="${lk ? "Off limits" : "Mark off limits"}" aria-label="${lk ? "Unlock" : "Lock"} ${esc(p.name)}">${lk ? "🔒" : "🔓"}</button>
+      <button class="star" data-star="${esc(p.id)}" ${lk ? "disabled" : ""} aria-pressed="${on}" title="${on ? "On your sell list" : "Add to sell list"}" aria-label="${on ? "Remove from" : "Add to"} sell list">${on ? "★" : "☆"}</button>
     </div>`;
   };
   view.innerHTML = `<a href="#leagues" class="muted small" style="text-decoration:none">← All teams</a>
@@ -387,8 +395,9 @@ function renderTeam(lid) {
 
   const open = (id) => openShop(id, lid, true);
   view.querySelectorAll("[data-open]").forEach((r) => {
-    r.addEventListener("click", (e) => { if (!e.target.closest("[data-star]")) open(r.dataset.open); });
-    r.addEventListener("keydown", (e) => { if (e.key === "Enter") open(r.dataset.open); });
+    const go = () => (isLocked(m, r.dataset.open) ? toast("Off limits: unlock him to shop") : open(r.dataset.open));
+    r.addEventListener("click", (e) => { if (!e.target.closest("[data-star],[data-lock]")) go(); });
+    r.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
   });
   view.querySelectorAll("[data-star]").forEach((b) => b.addEventListener("click", () => {
     const cur = store.sell, id = b.dataset.star;
@@ -396,6 +405,11 @@ function renderTeam(lid) {
     store.sell = cur;
     const on = !!cur[lid]?.[id];
     b.textContent = on ? "★" : "☆"; b.setAttribute("aria-pressed", on);
+  }));
+  view.querySelectorAll("[data-lock]").forEach((b) => b.addEventListener("click", () => {
+    const cur = store.locks, id = b.dataset.lock, list = new Set(cur[lid] ?? []);
+    if (list.has(id)) list.delete(id); else { list.add(id); const sl = store.sell; if (sl[lid]?.[id]) { delete sl[lid][id]; store.sell = sl; } }
+    cur[lid] = [...list]; store.locks = cur; memo.clear(); renderTeam(lid);
   }));
   $("#mode").addEventListener("change", (e) => { const cur = store.modes; if (e.target.value) cur[lid] = e.target.value; else delete cur[lid]; store.modes = cur; memo.clear(); renderTeam(lid); });
 

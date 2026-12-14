@@ -205,10 +205,12 @@ export function lens(a, mode) {
   const hurt = a.avail != null && a.avail < 1 ? a.avail : 1;
   if (a.age == null || !AGE_CLIFF[a.pos]) return mode === "contend" ? 0.5 + 0.5 * hurt : 1;
   const old = a.age >= AGE_CLIFF[a.pos], young = a.age <= YOUNG[a.pos];
+  // Vet discount: the market pays less than the value number for players past their cliff (-4% a year, floor 0.88).
+  const vet = old ? Math.max(0.88, 1 - 0.04 * (a.age - AGE_CLIFF[a.pos] + 1)) : 1;
   if (mode === "rebuild") return young ? 1.08 : old ? 0.82 : 1;
   // Contenders pay for points now: an injured player is worth much less to them.
-  if (mode === "contend") return (old ? 1.06 : young && a.ppg < 8 ? 0.92 : 1) * (0.5 + 0.5 * hurt);
-  return 0.85 + 0.15 * hurt;
+  if (mode === "contend") return (old ? vet : young && a.ppg < 8 ? 0.92 : 1) * (0.5 + 0.5 * hurt);
+  return (0.85 + 0.15 * hurt) * vet;
 }
 
 export const sideValue = (assets, f = (a) => a.value) =>
@@ -248,7 +250,8 @@ export function packagesForBuyer(model, me, buyer, sellAssets, opts = {}) {
   pool = pool.sort((a, b) => b.value - a.value).slice(0, 16);
 
   // Your sweeteners: small extras that close a gap.
-  const mine = teamAssets(me, values).filter((a) => !sellKeys.has(a.key) && a.value <= sellRaw * 0.3 && a.value >= sellRaw * 0.03);
+  const locked = model.locked ?? new Set();
+  const mine = teamAssets(me, values).filter((a) => !sellKeys.has(a.key) && !locked.has(a.id) && a.value <= sellRaw * 0.3 && a.value >= sellRaw * 0.03);
   const sweeteners = mine
     .filter((a) => a.kind === "player" ? lens(a, "rebuild") <= 1 && lens(a, myMode) <= 1 : a.round >= 2)
     .sort((a, b) => b.value - a.value).slice(0, 4);
@@ -387,7 +390,7 @@ export function sellVariations(model, myRosterId, playerId) {
   const out = [{ key: "solo", label: base.label, sub: `${base.pos} · ${fmtK(base.value)}`, assets: [base] }];
   const addOn = me.picks.filter((k) => k.round >= 2 && k.value <= base.value * 0.35).sort((a, b) => a.season - b.season || a.round - b.round)[0];
   if (addOn) out.push({ key: "plus", label: `${base.label} + ${addOn.label}`, sub: "reach for a bigger return", assets: [base, addOn] });
-  const similar = me.playerIds.filter((id) => id !== playerId).map((id) => playerAsset(id, model.values))
+  const similar = me.playerIds.filter((id) => id !== playerId && !model.locked?.has(id)).map((id) => playerAsset(id, model.values))
     .filter((a) => a && Math.abs(a.value / base.value - 1) <= 0.15).sort((a, b) => Math.abs(a.value - base.value) - Math.abs(b.value - base.value)).slice(0, 2);
   for (const a of similar) out.push({ key: `alt:${a.id}`, label: a.label, sub: `similar value · ${a.pos} ${a.age ?? ""}`.trim(), assets: [a] });
   if (similar[0]) out.push({ key: "bundle", label: `${base.label} + ${similar[0].label}`, sub: `bundle · ${fmtK(base.value + similar[0].value)}`, assets: [base, similar[0]] });
@@ -470,12 +473,12 @@ export function tradeablePool(model, me, myMode, sellIds = [], max = 8) {
   const mine = me.playerIds.map((id) => values.players.get(id)).filter((p) => p && p.value > 300);
   const top3 = new Set([...mine].sort((a, b) => b.value - a.value).slice(0, 3).map((p) => p.id));
   const movable = mine.filter((p) => {
-    if (sellIds.includes(p.id)) return false;
+    if (sellIds.includes(p.id) || model.locked?.has(p.id)) return false;
     if (myMode === "rebuild") return p.age != null && p.age > (YOUNG[p.pos] ?? 25);
     if (myMode === "contend") return !me.starters.has(p.id) && !top3.has(p.id);
     return !top3.has(p.id);
   }).sort((a, b) => b.value - a.value);
-  const listed = sellIds.map((id) => values.players.get(id)).filter(Boolean);
+  const listed = sellIds.filter((id) => !model.locked?.has(id)).map((id) => values.players.get(id)).filter(Boolean);
   return [...listed, ...movable].slice(0, max).map((p) => playerAsset(p.id, values));
 }
 

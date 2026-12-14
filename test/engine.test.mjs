@@ -211,3 +211,21 @@ test("swaps: each alternative is a different asset and still a valid deal", () =
   console.log(`checked ${checked} swaps`);
   assert.ok(checked > 0);
 });
+
+test("vet discount: modest, only past the age cliff", () => {
+  const vet = { kind: "player", pos: "RB", age: 29, avail: 1, ppg: 12 };
+  const prime = { ...vet, age: 25 };
+  assert.equal(lens(prime, "contend"), 1);
+  assert.ok(lens(vet, "contend") < 1 && lens(vet, "contend") >= 0.88);
+  assert.ok(lens(vet, "neutral") < lens(prime, "neutral"));
+});
+
+test("locked players are never sweeteners or shopping alternatives", () => {
+  const values = buildValueIndex(fc, dp, settingsFromLeague(league));
+  const m = buildLeague({ league, rosters, users, tradedPicks, values });
+  const me = m.teams[5];
+  const ids = me.playerIds.filter((id) => values.players.get(id)?.value > 200);
+  m.locked = new Set(ids.slice(1));
+  for (const b of shop(m, me.rosterId, [ids[0]], { myMode: "neutral" })) for (const p of b.packages)
+    assert.ok(p.give.every((a) => !m.locked.has(a.id)));
+});

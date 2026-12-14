@@ -75,17 +75,20 @@ export const store = {
   set username(v) { write("otb.user", v); },
   get sell() { return read("otb.sell", {}); },
   set sell(v) { write("otb.sell", v); },
+  get locks() { return read("otb.locks", {}); },
+  set locks(v) { write("otb.locks", v); },
   get modes() { return read("otb.modes", {}); },
   set modes(v) { write("otb.modes", v); },
   get lastLeague() { return read("otb.last", ""); },
   set lastLeague(v) { write("otb.last", v); },
   get settings() { return { band: 0.1, threshold: 0.08, ...read("otb.settings", {}) }; },
   set settings(v) { write("otb.settings", v); },
-  exportCode() { return btoa(unescape(encodeURIComponent(JSON.stringify({ sell: this.sell, modes: this.modes, settings: this.settings })))); },
+  exportCode() { return btoa(unescape(encodeURIComponent(JSON.stringify({ sell: this.sell, modes: this.modes, locks: this.locks, settings: this.settings })))); },
   importCode(code) {
     const o = JSON.parse(decodeURIComponent(escape(atob(code.trim()))));
     if (o.sell) this.sell = o.sell;
     if (o.modes) this.modes = o.modes;
+    if (o.locks) this.locks = o.locks;
     if (o.settings) this.settings = o.settings;
   },
 };
