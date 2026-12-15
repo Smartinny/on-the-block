@@ -3,6 +3,7 @@
 // The page tries Sleeper live first and falls back to these files.
 
 import { mkdir, writeFile } from "node:fs/promises";
+import { planTeam, isBestBall } from "../src/lineup.js";
 
 const getJSON = async (url) => {
   const res = await fetch(url, { headers: { Accept: "application/json" } });
@@ -50,3 +51,34 @@ for (const r of rows) {
 }
 await writeFile("data/lineups/projections.json", JSON.stringify({ season, week, updated: new Date().toISOString(), p }));
 console.log(`projections: ${Object.keys(p).length} players`);
+
+// Alerts for the Lineup Lock iPhone widget: which of my teams need a fix, per league.
+// Same engine as the Lineups page. A league that fails is skipped, never the whole file.
+const USER = process.env.SLEEPER_USER || "Smartinny";
+const S = "https://api.sleeper.app/v1";
+const now = Date.now();
+const live = Object.fromEntries(Object.entries(games).map(([t, g]) => [t, { ...g, state: now >= g.kick ? "in" : "pre" }]));
+const kicks = Object.values(games).map((g) => g.kick).filter((k) => k > now);
+const alerts = { week, nextKick: kicks.length ? Math.min(...kicks) : null, updated: new Date().toISOString(), teams: 0, leagues: [] };
+try {
+  const user = await getJSON(`${S}/user/${encodeURIComponent(USER)}`);
+  if (!user?.user_id) throw new Error(`no Sleeper user ${USER}`);
+  const leagues = (await getJSON(`${S}/user/${user.user_id}/leagues/nfl/${season}`)).filter((l) => l.status === "in_season" && !isBestBall(l));
+  for (const league of leagues) {
+    try {
+      const rosters = await getJSON(`${S}/league/${league.league_id}/rosters`);
+      const roster = rosters.find((r) => r.owner_id === user.user_id || (r.co_owners ?? []).includes(user.user_id));
+      if (!roster) continue;
+      alerts.teams++;
+      const plan = planTeam({ league, roster, projections: p, games: live });
+      const must = plan.changes.filter((c) => c.kind === "must" && c.in).map((c) => ({ out: c.out.name, in: c.in.name, why: c.out.why, slot: c.slot, gain: c.gain }));
+      const gaps = plan.gaps.map((g) => ({ slot: g.slot, why: g.p.why ?? "empty", out: g.p.name }));
+      const up = plan.changes.filter((c) => c.kind === "upgrade" && c.in && c.gain >= 1).map((c) => ({ out: c.out.name, in: c.in.name, gain: c.gain }));
+      alerts.leagues.push({ id: league.league_id, name: league.name.trim(), must, gaps, up });
+    } catch (e) { console.log(`alerts: skipped ${league.name}: ${e.message}`); }
+  }
+} catch (e) { console.log(`alerts: ${e.message}`); }
+// Leagues that need a fix first, then upgrades.
+alerts.leagues.sort((a, b) => (b.must.length + b.gaps.length > 0) - (a.must.length + a.gaps.length > 0) || b.up.length - a.up.length);
+await writeFile("data/lineups/alerts.json", JSON.stringify(alerts));
+console.log(`alerts: ${alerts.teams} teams, ${alerts.leagues.filter((l) => l.must.length + l.gaps.length).length} to fix`);
