@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["scripts/fetch-lineup-data.mjs", ".github/workflows/lineups.yml"]
+    paths: ["scripts/fetch-lineup-data.mjs", "scripts/build-alerts.mjs", ".github/workflows/lineups.yml"]
 
 permissions:
   contents: write
@@ -31,6 +31,8 @@ jobs:
         with:
           node-version: 20
       - run: node scripts/fetch-lineup-data.mjs
+      - name: Lineup Lock feed (iPhone widget)
+        run: node scripts/build-alerts.mjs
       - name: Commit data
         run: |
           git config user.name "on-the-block-bot"
